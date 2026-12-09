@@ -11,7 +11,9 @@ try {
   if ($IncludeSqlServer) {
     New-Item -ItemType Directory -Force 'installer/vendor' | Out-Null
     $app = Get-ChildItem 'src-tauri/target/release/bundle/nsis/*-setup.exe' | Select-Object -First 1
+    if (-not $app) { throw 'Tauri NSIS setup executable was not found' }
     Copy-Item $app.FullName 'installer/vendor/app-setup.exe' -Force
+    if (-not (Test-Path 'installer/vendor/app-setup.exe')) { throw 'Failed to stage app-setup.exe' }
     if (-not (Test-Path 'installer/vendor/SQLEXPR_x64_ENU.exe')) {
       $manifest = Get-Content 'installer/vendor-manifest.json' -Raw | ConvertFrom-Json
       Invoke-WebRequest $manifest.sqlserver.url -OutFile 'installer/vendor/SQLEXPR_x64_ENU.exe'
