@@ -1,0 +1,25 @@
+OFFLINE POS PRO — WINDOWS SETUP
+
+This installer installs Offline POS Pro for the current Windows user.
+The optional SQL Server component installs Microsoft's SQL Server 2022
+Express on this computer using the dedicated OFFLINEPOS instance.
+It requires administrator approval and may require a restart.
+
+If you select the SQL Server component and click Install, you agree to
+Microsoft's SQL Server Express licence terms. Review those terms at:
+https://aka.ms/useterms
+SQL Server and WebView2 are Microsoft products governed by their own
+licences. The installer verifies the SQL media's Microsoft signature
+and SHA-256 checksum before running it.
+
+The embedded SQLite edition does not require SQL Server. Uncheck the
+SQL Server component to use it. Existing databases are never migrated,
+overwritten, or removed by this installer. Switching an existing store
+between database engines requires a separate reviewed data migration.
+
+This build is an evaluation release. It has automated application tests
+but still requires installation and hardware acceptance on Windows.
+Keep verified backups before using it with business data.
+
+Offline POS Pro is an original implementation. It is not affiliated
+with Aronium and does not contain Aronium code, branding or artwork.

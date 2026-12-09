@@ -1,0 +1,52 @@
+name: Windows desktop build & release
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  installer:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: Ensure NSIS is installed
+        shell: pwsh
+        run: |
+          if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) {
+            if (Test-Path 'C:\Program Files (x86)\NSIS\makensis.exe') {
+              'C:\Program Files (x86)\NSIS' | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+            } else {
+              choco install nsis -y
+              'C:\Program Files (x86)\NSIS' | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+            }
+          }
+      - name: Build and test Windows installers
+        shell: pwsh
+        run: |
+          ./scripts/build-windows.ps1 -IncludeSqlServer
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Offline-POS-Pro-Windows
+          path: |
+            src-tauri/target/release/bundle/Offline_POS_Pro_1.0.0_x64-setup.exe
+            src-tauri/target/release/bundle/nsis/*-setup.exe
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $fullExe = "src-tauri/target/release/bundle/Offline_POS_Pro_1.0.0_x64-setup.exe"
+          $appExe = (Get-ChildItem "src-tauri/target/release/bundle/nsis/*-setup.exe" | Select-Object -First 1).FullName
+          gh release create $tag $fullExe $appExe --title "Offline POS Pro $tag" --notes "Offline POS Pro $tag Windows installer with automatic silent SQL Server Express setup and standalone embedded edition."

@@ -1,0 +1,3 @@
+use std::io::{self,BufRead,Write};
+use serde_json::{Value,json};
+fn main(){let dir=std::env::args().nth(1).unwrap_or(".dev-data".into());let mut app=match pos_core::App::open(std::path::Path::new(&dir)){Ok(v)=>v,Err(e)=>{eprintln!("{e}");std::process::exit(1)}};for line in io::stdin().lock().lines(){let Ok(line)=line else{break};let result=serde_json::from_str::<Value>(&line).map_err(|e|e.to_string()).and_then(|v|app.call(pos_core::strv(&v,"command"),v["args"].clone(),pos_core::strv(&v,"token")));let response=match result{Ok(data)=>json!({"ok":true,"data":data}),Err(error)=>json!({"ok":false,"error":error})};println!("{response}");let _=io::stdout().flush();}}

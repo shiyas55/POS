@@ -1,0 +1,110 @@
+#Requires -RunAsAdministrator
+[CmdletBinding()]
+param(
+  [Parameter(Mandatory=$true)][string]$MediaPath,
+  [Parameter(Mandatory=$true)][string]$AppDataDir,
+  [Parameter(Mandatory=$true)][string]$WindowsAccount,
+  [switch]$AcceptSqlLicense
+)
+$ErrorActionPreference = 'Stop'
+$instance = 'OFFLINEPOS'
+$database = 'OfflinePOS'
+$port = 14335
+$serviceName = 'MSSQL$OFFLINEPOS'
+$logDir = Join-Path $env:ProgramData 'OfflinePOS\Setup'
+New-Item -ItemType Directory -Force $logDir | Out-Null
+Start-Transcript -Path (Join-Path $logDir 'database-setup.log') -Append
+try {
+  if (-not $AcceptSqlLicense) { throw 'SQL Server licence terms must be accepted in setup.' }
+  if ($WindowsAccount -match '[\x00-\x1f\[\]\x27\x22]') { throw 'Invalid Windows account name.' }
+  $existingConfig = Join-Path $AppDataDir 'database.json'
+  if (Test-Path $existingConfig) {
+    $existing = Get-Content $existingConfig -Raw | ConvertFrom-Json
+    if ($existing.provider -eq 'sqlserver') {
+      Write-Host 'SQL Server configuration already exists. Preserving the existing database connection.'
+      exit 0
+    }
+  }
+  if (Test-Path (Join-Path $AppDataDir 'pos.db')) {
+    throw 'An embedded POS database already exists. Back it up and follow the migration procedure before switching providers. No data was changed.'
+  }
+  if (-not (Get-Service -Name $serviceName -ErrorAction SilentlyContinue)) {
+    if (-not (Test-Path $MediaPath)) { throw 'The SQL Server offline installation media is missing.' }
+    $signature = Get-AuthenticodeSignature -FilePath $MediaPath
+    if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'Microsoft Corporation') {
+      throw 'SQL Server media does not have a valid Microsoft Authenticode signature.'
+    }
+    $manifest = Get-Content (Join-Path $PSScriptRoot 'vendor-manifest.json') -Raw | ConvertFrom-Json
+    if ((Get-FileHash $MediaPath -Algorithm SHA256).Hash.ToLowerInvariant() -ne $manifest.sqlserver.sha256) {
+      throw 'SQL Server installation media checksum does not match the bundled manifest.'
+    }
+    $extract = Join-Path $env:TEMP ('OfflinePOS-SQL-' + [Guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory $extract | Out-Null
+    try {
+      $unpack = Start-Process -FilePath $MediaPath -ArgumentList @('/Q',('/X:"' + $extract + '"')) -Wait -PassThru
+      if ($unpack.ExitCode -ne 0) { throw "SQL Server extraction failed: $($unpack.ExitCode)" }
+      $arguments = @('/Q','/ACTION=Install','/FEATURES=SQLEngine',"/INSTANCENAME=$instance",'/SQLSVCACCOUNT="NT Service\MSSQL$OFFLINEPOS"',('/SQLSYSADMINACCOUNTS="' + $WindowsAccount + '"'),'/ADDCURRENTUSERASSQLADMIN=True','/SQLSVCSTARTUPTYPE=Automatic','/TCPENABLED=1','/NPENABLED=0','/UpdateEnabled=False','/IACCEPTSQLSERVERLICENSETERMS')
+      $install = Start-Process -FilePath (Join-Path $extract 'setup.exe') -ArgumentList $arguments -Wait -PassThru
+      if ($install.ExitCode -notin @(0,3010)) { throw "SQL Server setup failed: $($install.ExitCode). Check SQL Server setup logs." }
+      if ($install.ExitCode -eq 3010) { Write-Host 'Windows may require a restart after setup.' }
+    } finally { Remove-Item -LiteralPath $extract -Recurse -Force -ErrorAction SilentlyContinue }
+  }
+  # Bind this dedicated instance to loopback only; no firewall rule or network exposure is created.
+  $instanceId = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Microsoft SQL Server\Instance Names\SQL').$instance
+  if (-not $instanceId) { throw 'Could not locate the dedicated SQL Server instance.' }
+  $tcpPath = "HKLM:\SOFTWARE\Microsoft\Microsoft SQL Server\$instanceId\MSSQLServer\SuperSocketNetLib\Tcp"
+  Set-ItemProperty $tcpPath -Name Enabled -Value 1
+  Set-ItemProperty $tcpPath -Name ListenOnAllIPs -Value 0
+  $foundLoopback = $false
+  foreach ($ip in Get-ChildItem $tcpPath) {
+    if ($ip.PSChildName -eq 'IPAll') { continue }
+    $settings = Get-ItemProperty $ip.PSPath
+    $enabled = if ($settings.IpAddress -eq '127.0.0.1') { 1 } else { 0 }
+    Set-ItemProperty $ip.PSPath -Name Enabled -Value $enabled
+    if ($enabled) {
+      Set-ItemProperty $ip.PSPath -Name TcpDynamicPorts -Value ''
+      Set-ItemProperty $ip.PSPath -Name TcpPort -Value "$port"
+      $foundLoopback = $true
+    }
+  }
+  if (-not $foundLoopback) { throw 'SQL Server loopback address configuration was not found.' }
+  Restart-Service -Name $serviceName -Force
+  $connection = New-Object System.Data.SqlClient.SqlConnection("Server=tcp:127.0.0.1,$port;Database=master;Integrated Security=True;TrustServerCertificate=True;Connect Timeout=10")
+  $connected = $false
+  for ($attempt=0; $attempt -lt 12; $attempt++) {
+    try { $connection.Open(); $connected=$true; break } catch { Start-Sleep -Seconds 5 }
+  }
+  if (-not $connected) { throw 'SQL Server did not become ready. See database-setup.log.' }
+  try {
+    $cmd = $connection.CreateCommand()
+    $cmd.CommandText = "IF DB_ID(N'$database') IS NULL CREATE DATABASE [$database];"
+    [void]$cmd.ExecuteNonQuery()
+    $cmd.CommandText = "IF NOT EXISTS(SELECT 1 FROM sys.server_principals WHERE name=N'$WindowsAccount') CREATE LOGIN [$WindowsAccount] FROM WINDOWS;"
+    [void]$cmd.ExecuteNonQuery()
+    $connection.ChangeDatabase($database)
+    $cmd.CommandText = "IF NOT EXISTS(SELECT 1 FROM sys.database_principals WHERE name=N'$WindowsAccount') CREATE USER [$WindowsAccount] FOR LOGIN [$WindowsAccount]; ALTER ROLE db_owner ADD MEMBER [$WindowsAccount];"
+    [void]$cmd.ExecuteNonQuery()
+    foreach ($mig in @('001_sqlserver.sql', '002_sqlserver.sql', '003_sqlserver.sql')) {
+      $migPath = Join-Path $PSScriptRoot $mig
+      if (Test-Path $migPath) {
+        $cmd.CommandText = Get-Content $migPath -Raw
+        [void]$cmd.ExecuteNonQuery()
+      }
+    }
+  } finally { $connection.Dispose() }
+  New-Item -ItemType Directory -Force $AppDataDir | Out-Null
+  $backupDir = Join-Path $AppDataDir 'backups'
+  New-Item -ItemType Directory -Force $backupDir | Out-Null
+  $acl = Get-Acl $backupDir
+  $rule = New-Object System.Security.AccessControl.FileSystemAccessRule('NT SERVICE\MSSQL$OFFLINEPOS','Modify','ContainerInherit,ObjectInherit','None','Allow')
+  $acl.AddAccessRule($rule)
+  Set-Acl -Path $backupDir -AclObject $acl
+  # Windows authentication keeps SQL passwords out of config files and installer command lines.
+  $config = @{ provider='sqlserver'; connection_string="Server=tcp:127.0.0.1,$port;Database=$database;Integrated Security=true;TrustServerCertificate=true;Encrypt=true" }
+  $json = $config | ConvertTo-Json
+  [IO.File]::WriteAllText($existingConfig,$json,(New-Object Text.UTF8Encoding($false)))
+  Write-Host 'SQL Server is ready. Offline POS Pro will use the new local database.'
+} catch {
+  Write-Error $_ -ErrorAction Continue
+  exit 1
+} finally { Stop-Transcript }

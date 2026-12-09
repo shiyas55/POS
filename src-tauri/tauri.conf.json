@@ -1,0 +1,9 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Offline POS Pro",
+  "version": "1.0.0",
+  "identifier": "com.offlinepos.pro",
+  "build": {"beforeDevCommand":"npm run dev:ui","devUrl":"http://127.0.0.1:1420","beforeBuildCommand":"npm run build","frontendDist":"../dist"},
+  "app": {"windows":[{"title":"Offline POS Pro","width":1440,"height":900,"minWidth":1024,"minHeight":680,"maximized":true}],"security":{"csp":"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src ipc: http://ipc.localhost; object-src 'none'; base-uri 'self'"}},
+  "bundle": {"active":true,"targets":["nsis"],"icon":["icons/icon.png","icons/icon.ico"],"shortDescription":"Offline retail point of sale","category":"Business","windows":{"webviewInstallMode":{"type":"offlineInstaller","silent":true},"nsis":{"displayLanguageSelector":false,"installMode":"currentUser"}}}
+}
