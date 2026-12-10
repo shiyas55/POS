@@ -8,6 +8,17 @@ param(
   [switch]$AcceptSqlLicense
 )
 $ErrorActionPreference = 'Stop'
+if (-not [Environment]::Is64BitProcess) {
+  $nativePs = Join-Path $env:WINDIR 'Sysnative\WindowsPowerShell\v1.0\powershell.exe'
+  if (Test-Path $nativePs) {
+    $q = { param([string]$s) '"' + ($s -replace '"', '\"') + '"' }
+    $fwd = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (& $q $PSCommandPath), '-MediaPath', (& $q $MediaPath), '-AppDataDir', (& $q $AppDataDir), '-WindowsAccount', (& $q $WindowsAccount))
+    if (-not [string]::IsNullOrWhiteSpace($StatusFile)) { $fwd += @('-StatusFile', (& $q $StatusFile)) }
+    if ($AcceptSqlLicense) { $fwd += '-AcceptSqlLicense' }
+    $relaunch = Start-Process -FilePath $nativePs -ArgumentList $fwd -Wait -PassThru -NoNewWindow
+    exit $relaunch.ExitCode
+  }
+}
 $instance = 'OFFLINEPOS'
 $database = 'OfflinePOS'
 $port = 14335
@@ -62,25 +73,54 @@ try {
       if ($install.ExitCode -eq 3010) { Write-Host 'Windows may require a restart after setup.' }
     } finally { Remove-Item -LiteralPath $extract -Recurse -Force -ErrorAction SilentlyContinue }
   }
-  # Bind this dedicated instance to loopback only; no firewall rule or network exposure is created.
-  $instanceId = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Microsoft SQL Server\Instance Names\SQL').$instance
-  if (-not $instanceId) { throw 'Could not locate the dedicated SQL Server instance.' }
-  $tcpPath = "HKLM:\SOFTWARE\Microsoft\Microsoft SQL Server\$instanceId\MSSQLServer\SuperSocketNetLib\Tcp"
-  Set-ItemProperty $tcpPath -Name Enabled -Value 1
-  Set-ItemProperty $tcpPath -Name ListenOnAllIPs -Value 0
-  $foundLoopback = $false
-  foreach ($ip in Get-ChildItem $tcpPath) {
-    if ($ip.PSChildName -eq 'IPAll') { continue }
-    $settings = Get-ItemProperty $ip.PSPath
-    $enabled = if ($settings.IpAddress -eq '127.0.0.1') { 1 } else { 0 }
-    Set-ItemProperty $ip.PSPath -Name Enabled -Value $enabled
-    if ($enabled) {
-      Set-ItemProperty $ip.PSPath -Name TcpDynamicPorts -Value ''
-      Set-ItemProperty $ip.PSPath -Name TcpPort -Value "$port"
-      $foundLoopback = $true
+  # Bind this dedicated instance to loopback only using the native 64-bit registry view; no firewall rule or network exposure is created.
+  $baseKey = [Microsoft.Win32.RegistryKey]::OpenBaseKey(
+    [Microsoft.Win32.RegistryHive]::LocalMachine,
+    [Microsoft.Win32.RegistryView]::Registry64
+  )
+  try {
+    $instNamesKey = $baseKey.OpenSubKey('SOFTWARE\Microsoft\Microsoft SQL Server\Instance Names\SQL', $false)
+    if (-not $instNamesKey) {
+      throw 'SQL Server instance registry key was not found after setup. Check database-setup.log and SQL Server setup logs.'
     }
+    try {
+      $instanceId = $instNamesKey.GetValue($instance)
+    } finally {
+      $instNamesKey.Dispose()
+    }
+    if (-not $instanceId) { throw 'Could not locate the dedicated SQL Server instance.' }
+    $tcpSubPath = "SOFTWARE\Microsoft\Microsoft SQL Server\$instanceId\MSSQLServer\SuperSocketNetLib\Tcp"
+    $tcpKey = $baseKey.OpenSubKey($tcpSubPath, $true)
+    if (-not $tcpKey) { throw "Could not open SQL Server TCP configuration key: $tcpSubPath" }
+    try {
+      $tcpKey.SetValue('Enabled', 1, [Microsoft.Win32.RegistryValueKind]::DWord)
+      $tcpKey.SetValue('ListenOnAllIPs', 0, [Microsoft.Win32.RegistryValueKind]::DWord)
+      $foundLoopback = $false
+      foreach ($childName in $tcpKey.GetSubKeyNames()) {
+        if ($childName -eq 'IPAll') { continue }
+        $ipKey = $tcpKey.OpenSubKey($childName, $true)
+        if (-not $ipKey) { continue }
+        try {
+          $ipAddr = [string]$ipKey.GetValue('IpAddress')
+          if ($ipAddr -eq '127.0.0.1') {
+            $ipKey.SetValue('Enabled', 1, [Microsoft.Win32.RegistryValueKind]::DWord)
+            $ipKey.SetValue('TcpDynamicPorts', '', [Microsoft.Win32.RegistryValueKind]::String)
+            $ipKey.SetValue('TcpPort', "$port", [Microsoft.Win32.RegistryValueKind]::String)
+            $foundLoopback = $true
+          } else {
+            $ipKey.SetValue('Enabled', 0, [Microsoft.Win32.RegistryValueKind]::DWord)
+          }
+        } finally {
+          $ipKey.Dispose()
+        }
+      }
+      if (-not $foundLoopback) { throw 'SQL Server loopback address configuration was not found.' }
+    } finally {
+      $tcpKey.Dispose()
+    }
+  } finally {
+    $baseKey.Dispose()
   }
-  if (-not $foundLoopback) { throw 'SQL Server loopback address configuration was not found.' }
   Restart-Service -Name $serviceName -Force
   $connection = New-Object System.Data.SqlClient.SqlConnection("Server=tcp:127.0.0.1,$port;Database=master;Integrated Security=True;TrustServerCertificate=True;Connect Timeout=10")
   $connected = $false
@@ -95,7 +135,7 @@ try {
     $cmd.CommandText = "IF NOT EXISTS(SELECT 1 FROM sys.server_principals WHERE name=N'$WindowsAccount') CREATE LOGIN [$WindowsAccount] FROM WINDOWS;"
     [void]$cmd.ExecuteNonQuery()
     $connection.ChangeDatabase($database)
-    $cmd.CommandText = "IF NOT EXISTS(SELECT 1 FROM sys.database_principals WHERE name=N'$WindowsAccount') CREATE USER [$WindowsAccount] FOR LOGIN [$WindowsAccount]; ALTER ROLE db_owner ADD MEMBER [$WindowsAccount];"
+    $cmd.CommandText = "IF NOT EXISTS(SELECT 1 FROM sys.database_principals WHERE sid=SUSER_SID(N'$WindowsAccount')) CREATE USER [$WindowsAccount] FOR LOGIN [$WindowsAccount]; DECLARE @u sysname = (SELECT TOP 1 name FROM sys.database_principals WHERE sid=SUSER_SID(N'$WindowsAccount')); IF @u IS NOT NULL AND @u <> N'dbo' AND ISNULL(IS_ROLEMEMBER(N'db_owner', @u), 0) = 0 EXEC sp_addrolemember N'db_owner', @u;"
     [void]$cmd.ExecuteNonQuery()
     foreach ($mig in @('001_sqlserver.sql', '002_sqlserver.sql', '003_sqlserver.sql')) {
       $migPath = Join-Path $PSScriptRoot $mig

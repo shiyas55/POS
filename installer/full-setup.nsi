@@ -66,7 +66,9 @@ Section "SQL Server Express (automatic local database setup)" SqlServer
   Delete "$SqlStatusFile"
   DetailPrint "Installing and configuring SQL Server. Approve the Windows administrator prompt to continue."
   ClearErrors
+  ${DisableX64FSRedirection}
   ExecShellWait "runas" "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" '-NoProfile -ExecutionPolicy Bypass -File "$PLUGINSDIR\setup-sqlserver.ps1" -MediaPath "$PLUGINSDIR\SQLEXPR_x64_ENU.exe" -AppDataDir "$OriginalData" -WindowsAccount "$OriginalAccount" -StatusFile "$SqlStatusFile" -AcceptSqlLicense' SW_SHOW
+  ${EnableX64FSRedirection}
   IfErrors sql_cancelled
   IfFileExists "$SqlStatusFile" 0 sql_missing
   FileOpen $SqlStatusHandle "$SqlStatusFile" r
