@@ -1,12 +1,12 @@
-import { useEffect, useState } from 'react';
-import { Outlet } from 'react-router-dom';
-import { WifiOff } from 'lucide-react';
+import { useEffect } from 'react';
+import { Outlet, useLocation } from 'react-router-dom';
+import { WifiOff, X, LogOut } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
-import { AppSidebar } from '../components/AppSidebar';
+import { NavigationMenu, NAV_ITEMS } from '../components/NavigationMenu';
 
 export default function Shell() {
-  const { data, logout } = useStore();
-  const [expanded, setExpanded] = useState(false);
+  const { data, logout, menuOpen, setMenuOpen } = useStore();
+  const loc = useLocation();
 
   useEffect(() => {
     document.documentElement.dataset.theme = data?.settings.theme || 'dark';
@@ -18,8 +18,23 @@ export default function Shell() {
     }
   }, [data?.settings.startup_fullscreen]);
 
+  useEffect(() => {
+    setMenuOpen(false);
+  }, [loc.pathname, setMenuOpen]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [menuOpen, setMenuOpen]);
+
+  const currentLabel = NAV_ITEMS.find((x) => x.path === loc.pathname)?.label || 'Workspace';
+
   return (
-    <div className={`app-shell ${expanded ? 'expanded' : ''}`}>
+    <div className="app-shell">
       <div className="window-bar">
         <div className="brand-mark tiny">p</div>
         <b>{data!.settings.business_name || 'Offline POS Pro'}</b>
@@ -30,19 +45,12 @@ export default function Shell() {
           </>
         )}
         <span className="window-separator" />
-        Retail workspace
+        <span>{currentLabel}</span>
         <span className="window-right">
           <WifiOff size={12} />
           Offline · {data!.database}
         </span>
       </div>
-
-      <AppSidebar
-        user={data!.user}
-        expanded={expanded}
-        onToggle={() => setExpanded(!expanded)}
-        onLogout={logout}
-      />
 
       <main>
         {!data!.license.active && (
@@ -70,6 +78,47 @@ export default function Shell() {
           v1.0.0
         </span>
       </div>
+
+      {menuOpen && (
+        <div className="manage-backdrop" onClick={() => setMenuOpen(false)}>
+          <aside
+            className="manage-drawer"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Management menu"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="manage-drawer-head">
+              <div className="manage-drawer-brand">
+                <div className="brand-mark">
+                  p<span />
+                </div>
+                <div>
+                  <b>{data!.settings.business_name || 'Offline POS Pro'}</b>
+                  <small>
+                    {data!.user.name} · {data!.user.role}
+                  </small>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="icon-button"
+                onClick={() => setMenuOpen(false)}
+                aria-label="Close menu"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="manage-drawer-nav">
+              <NavigationMenu user={data!.user} onNavigate={() => setMenuOpen(false)} />
+            </div>
+            <button type="button" className="manage-drawer-logout" onClick={logout}>
+              <LogOut size={18} />
+              <span>Lock / Sign out</span>
+            </button>
+          </aside>
+        </div>
+      )}
     </div>
   );
 }

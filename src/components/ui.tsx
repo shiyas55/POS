@@ -1,5 +1,6 @@
 import { useEffect, useRef, cloneElement, isValidElement, type ReactNode, type FormEvent } from 'react';
-import { X, Inbox, LoaderCircle } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { X, Inbox, LoaderCircle, ArrowLeft, Menu } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { SearchInput } from './SearchInput';
 
@@ -130,10 +131,22 @@ export function Page({
   actions?: ReactNode;
   children: ReactNode;
 }) {
+  const navigate = useNavigate();
+  const { setMenuOpen } = useStore();
   return (
     <div className="management-page">
       <div className="page-heading">
         <div>
+          <div className="page-nav-pills">
+            <button type="button" className="button" onClick={() => navigate('/')}>
+              <ArrowLeft size={15} />
+              POS
+            </button>
+            <button type="button" className="button" onClick={() => setMenuOpen(true)}>
+              <Menu size={15} />
+              Menu
+            </button>
+          </div>
           <h1>{title}</h1>
           {subtitle && <p>{subtitle}</p>}
         </div>

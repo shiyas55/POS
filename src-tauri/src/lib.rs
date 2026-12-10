@@ -344,7 +344,10 @@ impl App {
                     "needs_setup": int(&self.db.one("SELECT COUNT(*) AS count FROM users", &[])?, "count") == 0,
                     "license": self.license.status()?,
                     "database": self.db.kind(),
-                    "version": "1.0.0"
+                    "version": "1.0.0",
+                    "business_name": self.setting("business_name").as_str().unwrap_or("Offline POS Pro"),
+                    "business_logo": self.setting("business_logo").as_str().unwrap_or(""),
+                    "shop_id": self.setting("shop_id").as_str().unwrap_or("SHOP-001")
                 }))
             }
             "setup" => return self.setup(args),
@@ -618,6 +621,12 @@ impl App {
                 s.db.exec(
                     "UPDATE settings SET value=? WHERE id=?",
                     &[args["business_name"].to_string().into(), "business_name".into()],
+                )?;
+            }
+            if !strv(&args, "shop_id").is_empty() {
+                s.db.exec(
+                    "UPDATE settings SET value=? WHERE id=?",
+                    &[args["shop_id"].to_string().into(), "shop_id".into()],
                 )?;
             }
             Ok(json!({ "ok": true }))

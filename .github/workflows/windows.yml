@@ -49,4 +49,13 @@ jobs:
           $tag = "${{ github.ref_name }}"
           $fullExe = "src-tauri/target/release/bundle/Offline_POS_Pro_1.0.0_x64-setup.exe"
           $appExe = (Get-ChildItem "src-tauri/target/release/bundle/nsis/*-setup.exe" | Select-Object -First 1).FullName
-          gh release create $tag $fullExe $appExe --title "Offline POS Pro $tag" --notes "Offline POS Pro $tag Windows installer with automatic silent SQL Server Express setup and standalone embedded edition."
+          $exists = $false
+          try {
+            gh release view $tag *> $null
+            if ($LASTEXITCODE -eq 0) { $exists = $true }
+          } catch { $exists = $false }
+          if ($exists) {
+            gh release upload $tag $fullExe $appExe --clobber
+          } else {
+            gh release create $tag $fullExe $appExe --title "Offline POS Pro $tag" --notes "Offline POS Pro $tag Windows installer with automatic silent SQL Server Express setup and standalone embedded edition."
+          }

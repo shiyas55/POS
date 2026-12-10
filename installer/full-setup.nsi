@@ -18,7 +18,9 @@ ShowInstDetails show
 !insertmacro MUI_LANGUAGE "English"
 Var OriginalAccount
 Var OriginalData
-Var SqlResult
+Var SqlStatusFile
+Var SqlStatusHandle
+Var SqlStatusLine
 Function .onInit
   ${IfNot} ${RunningX64}
     MessageBox MB_ICONSTOP "Offline POS Pro requires 64-bit Windows 10 or Windows 11."
@@ -26,8 +28,16 @@ Function .onInit
   ${EndIf}
   ReadEnvStr $0 USERDOMAIN
   ReadEnvStr $1 USERNAME
+  ${If} $0 == ""
+    ReadEnvStr $0 COMPUTERNAME
+  ${EndIf}
   StrCpy $OriginalAccount "$0\$1"
   StrCpy $OriginalData "$APPDATA\com.offlinepos.pro"
+  ReadEnvStr $2 ProgramData
+  ${If} $2 == ""
+    StrCpy $2 "C:\ProgramData"
+  ${EndIf}
+  StrCpy $SqlStatusFile "$2\OfflinePOS\Setup\sql-status.txt"
 FunctionEnd
 Section "Application (required)" Application
   SectionIn RO
@@ -53,12 +63,30 @@ Section "SQL Server Express (automatic local database setup)" SqlServer
   File /oname=001_sqlserver.sql "..\src-tauri\migrations\001_sqlserver.sql"
   File /oname=002_sqlserver.sql "..\src-tauri\migrations\002_sqlserver.sql"
   File /oname=003_sqlserver.sql "..\src-tauri\migrations\003_sqlserver.sql"
+  Delete "$SqlStatusFile"
   DetailPrint "Installing and configuring SQL Server. Approve the Windows administrator prompt to continue."
-  ExecShellWait "runas" "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" '-NoProfile -ExecutionPolicy Bypass -File "$PLUGINSDIR\setup-sqlserver.ps1" -MediaPath "$PLUGINSDIR\SQLEXPR_x64_ENU.exe" -AppDataDir "$OriginalData" -WindowsAccount "$OriginalAccount" -AcceptSqlLicense' SW_SHOW $SqlResult
-  ${If} $SqlResult != 0
-    MessageBox MB_ICONSTOP "SQL Server setup did not finish (code $SqlResult). The application is installed. See %ProgramData%\OfflinePOS\Setup\database-setup.log before launching the register."
+  ClearErrors
+  ExecShellWait "runas" "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" '-NoProfile -ExecutionPolicy Bypass -File "$PLUGINSDIR\setup-sqlserver.ps1" -MediaPath "$PLUGINSDIR\SQLEXPR_x64_ENU.exe" -AppDataDir "$OriginalData" -WindowsAccount "$OriginalAccount" -StatusFile "$SqlStatusFile" -AcceptSqlLicense' SW_SHOW
+  IfErrors sql_cancelled
+  IfFileExists "$SqlStatusFile" 0 sql_missing
+  FileOpen $SqlStatusHandle "$SqlStatusFile" r
+  FileRead $SqlStatusHandle $SqlStatusLine
+  FileClose $SqlStatusHandle
+  StrCpy $3 $SqlStatusLine 2
+  ${If} $3 == "OK"
+    DetailPrint "SQL Server Express configured successfully."
+  ${Else}
+    MessageBox MB_ICONSTOP "SQL Server setup did not finish: $SqlStatusLine$\r$\n$\r$\nThe application is installed. See %ProgramData%\OfflinePOS\Setup\database-setup.log before launching the register."
     Abort
   ${EndIf}
+  Goto sql_done
+sql_cancelled:
+  MessageBox MB_ICONSTOP "Administrator permission was cancelled or PowerShell could not launch. The application is installed. Re-run setup as administrator to complete SQL Server setup."
+  Abort
+sql_missing:
+  MessageBox MB_ICONSTOP "SQL Server setup did not finish. The application is installed. See %ProgramData%\OfflinePOS\Setup\database-setup.log before launching the register."
+  Abort
+sql_done:
 SectionEnd
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
   !insertmacro MUI_DESCRIPTION_TEXT ${Application} "Offline POS Pro, shortcuts, and Microsoft WebView2 offline runtime."

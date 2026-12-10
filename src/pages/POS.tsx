@@ -13,8 +13,6 @@ import {
   Lock,
   Trash2,
   MoreHorizontal,
-  Monitor,
-  Hand,
   Minus,
   ArrowRight,
   Maximize,
@@ -37,7 +35,7 @@ import Receipt from '../modules/Receipt';
 type Dialog = 'quantity' | 'discount' | 'comment' | 'hold' | 'held' | 'void' | 'line' | '';
 
 export default function POS() {
-  const { data, act, notify, logout } = useStore();
+  const { data, act, notify, logout, setMenuOpen } = useStore();
   const navigate = useNavigate();
   const symbol = data!.settings.currency_symbol;
   const user = data!.user;
@@ -64,7 +62,7 @@ export default function POS() {
   const [selected, setSelected] = useState('');
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('');
-  const [layout, setLayout] = useState(data!.settings.layout || 'desktop');
+  const layout = data!.settings.layout || 'desktop';
   const [dialog, setDialog] = useState<Dialog>('');
   const [payment, setPayment] = useState('');
   const [receipt, setReceipt] = useState<Row | null>(null);
@@ -307,22 +305,6 @@ export default function POS() {
           onAdd={add}
           onNotify={notify}
         />
-        <div className="layout-switch">
-          <button
-            className={layout === 'desktop' ? 'active' : ''}
-            onClick={() => setLayout('desktop')}
-          >
-            <Monitor size={16} />
-            <span>Desktop</span>
-          </button>
-          <button
-            className={layout === 'touch' ? 'active' : ''}
-            onClick={() => setLayout('touch')}
-          >
-            <Hand size={16} />
-            <span>Touch</span>
-          </button>
-        </div>
         <button
           className="icon-button"
           title="Full screen"
@@ -472,9 +454,7 @@ export default function POS() {
             <Action
               icon={MoreHorizontal}
               label="Manage"
-              onClick={() =>
-                navigate(hasPermission(user, 'view_reports') ? '/dashboard' : '/products')
-              }
+              onClick={() => setMenuOpen(true)}
             />
           </div>
         </section>

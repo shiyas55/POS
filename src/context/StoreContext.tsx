@@ -7,6 +7,8 @@ export type Store = {
   status: Row | null;
   error: string;
   busy: boolean;
+  menuOpen: boolean;
+  setMenuOpen: (open: boolean) => void;
   refresh: () => Promise<void>;
   loadStatus: () => Promise<void>;
   login: (username: string, password: string) => Promise<void>;
@@ -22,6 +24,7 @@ export function Provider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<Row | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [toast, setToast] = useState({ text: '', error: false });
 
   const notify = useCallback((text: string, error = false) => setToast({ text, error }), []);
@@ -60,6 +63,7 @@ export function Provider({ children }: { children: ReactNode }) {
   };
 
   const logout = async () => {
+    setMenuOpen(false);
     await api('logout').catch(() => {});
     setToken('');
     setData(null);
@@ -87,7 +91,20 @@ export function Provider({ children }: { children: ReactNode }) {
 
   return (
     <Context.Provider
-      value={{ data, status, error, busy, refresh, loadStatus, login, logout, act, notify }}
+      value={{
+        data,
+        status,
+        error,
+        busy,
+        menuOpen,
+        setMenuOpen,
+        refresh,
+        loadStatus,
+        login,
+        logout,
+        act,
+        notify,
+      }}
     >
       {children}
       <Notification

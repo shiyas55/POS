@@ -4,6 +4,7 @@ param(
   [Parameter(Mandatory=$true)][string]$MediaPath,
   [Parameter(Mandatory=$true)][string]$AppDataDir,
   [Parameter(Mandatory=$true)][string]$WindowsAccount,
+  [string]$StatusFile = '',
   [switch]$AcceptSqlLicense
 )
 $ErrorActionPreference = 'Stop'
@@ -13,7 +14,18 @@ $port = 14335
 $serviceName = 'MSSQL$OFFLINEPOS'
 $logDir = Join-Path $env:ProgramData 'OfflinePOS\Setup'
 New-Item -ItemType Directory -Force $logDir | Out-Null
+if ([string]::IsNullOrWhiteSpace($StatusFile)) {
+  $StatusFile = Join-Path $logDir 'sql-status.txt'
+}
+Remove-Item -LiteralPath $StatusFile -Force -ErrorAction SilentlyContinue
 Start-Transcript -Path (Join-Path $logDir 'database-setup.log') -Append
+
+function Write-Status([string]$Text) {
+  $dir = Split-Path $StatusFile -Parent
+  if ($dir) { New-Item -ItemType Directory -Force $dir | Out-Null }
+  [IO.File]::WriteAllText($StatusFile, $Text, (New-Object Text.UTF8Encoding($false)))
+}
+
 try {
   if (-not $AcceptSqlLicense) { throw 'SQL Server licence terms must be accepted in setup.' }
   if ($WindowsAccount -match '[\x00-\x1f\[\]\x27\x22]') { throw 'Invalid Windows account name.' }
@@ -22,6 +34,7 @@ try {
     $existing = Get-Content $existingConfig -Raw | ConvertFrom-Json
     if ($existing.provider -eq 'sqlserver') {
       Write-Host 'SQL Server configuration already exists. Preserving the existing database connection.'
+      Write-Status 'OK'
       exit 0
     }
   }
@@ -104,7 +117,9 @@ try {
   $json = $config | ConvertTo-Json
   [IO.File]::WriteAllText($existingConfig,$json,(New-Object Text.UTF8Encoding($false)))
   Write-Host 'SQL Server is ready. Offline POS Pro will use the new local database.'
+  Write-Status 'OK'
 } catch {
   Write-Error $_ -ErrorAction Continue
+  Write-Status ("ERR: " + $_.Exception.Message)
   exit 1
 } finally { Stop-Transcript }

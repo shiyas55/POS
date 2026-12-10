@@ -39,7 +39,13 @@ export const NAV_ITEMS = [
   { path: '/backup', label: 'Database backup', icon: DatabaseBackup, permission: 'backup' },
 ] as const;
 
-export function NavigationMenu({ user }: { user: Row }) {
+export function NavigationMenu({
+  user,
+  onNavigate,
+}: {
+  user: Row;
+  onNavigate?: () => void;
+}) {
   const allowed = NAV_ITEMS.filter(
     (item) => item.path === '/' || hasPermission(user, item.permission)
   );
@@ -53,6 +59,7 @@ export function NavigationMenu({ user }: { user: Row }) {
             to={item.path}
             end={item.path === '/'}
             title={item.label}
+            onClick={onNavigate}
             className={({ isActive }) => `${isActive ? 'active' : ''} ${i === 1 ? 'nav-divider' : ''}`}
           >
             <Icon size={20} />
