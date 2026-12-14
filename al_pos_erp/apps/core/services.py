@@ -110,6 +110,7 @@ def _sha256_file(path: Path) -> str:
 
 def create_verified_backup(dest_dir: Optional[Path] = None, *, user: Optional[ErpUser] = None) -> dict:
     """Create a zip backup containing portable DB dump + SQLite snapshot (if SQLite) + config + SHA-256 manifest."""
+    import io
     from django.core.management import call_command
 
     target_dir = Path(dest_dir or settings.BACKUP_DIR)
@@ -122,14 +123,16 @@ def create_verified_backup(dest_dir: Optional[Path] = None, *, user: Optional[Er
         manifest_files: dict[str, str] = {}
 
         dump_path = tmp_dir / "db_dump.json"
+        dump_buf = io.StringIO()
         call_command(
             "dumpdata",
             exclude=["contenttypes", "sessions"],
             natural_foreign=True,
             natural_primary=True,
-            output=str(dump_path),
+            stdout=dump_buf,
             verbosity=0,
         )
+        dump_path.write_text(dump_buf.getvalue(), encoding="utf-8")
         manifest_files["db_dump.json"] = _sha256_file(dump_path)
 
         if connection.vendor == "sqlite":
@@ -307,7 +310,7 @@ def import_legacy_pos_db(legacy_db_path: Path, *, user: Optional[ErpUser] = None
     ensure_default_units()
     pcs_unit = UnitOfMeasure.objects.get(code="pcs")
 
-    src = sqlite3.connect(f"file:{legacy_db_path}?mode=ro", uri=True)
+    src = sqlite3.connect(f"{legacy_db_path.resolve().as_uri()}?mode=ro", uri=True)
     src.row_factory = sqlite3.Row
     imported_cats = 0
     imported_products = 0

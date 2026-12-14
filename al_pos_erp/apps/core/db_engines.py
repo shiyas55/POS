@@ -415,16 +415,20 @@ def configure_and_migrate_database(
     snapshot_path: Path | None = None
     tmp_dir_obj = None
     if migrate_existing_data:
+        import io
+
         tmp_dir_obj = tempfile.TemporaryDirectory(prefix="al_pos_db_mig_")
         snapshot_path = Path(tmp_dir_obj.name) / "migration_dump.json"
+        dump_buf = io.StringIO()
         call_command(
             "dumpdata",
             exclude=["contenttypes", "sessions", "admin.logentry"],
             natural_foreign=True,
             natural_primary=True,
-            output=str(snapshot_path),
+            stdout=dump_buf,
             verbosity=0,
         )
+        snapshot_path.write_text(dump_buf.getvalue(), encoding="utf-8")
 
     prev_db_dict = dict(settings.DATABASES["default"])
     prev_cfg_bytes = cfg_path.read_bytes() if cfg_path.exists() else None

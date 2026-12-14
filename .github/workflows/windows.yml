@@ -22,7 +22,7 @@ jobs:
       - name: Run automated pytest suite
         shell: pwsh
         run: |
-          pytest -v
+          pytest -v --tb=short
       - name: Build AL POS ERP & AL License Manager executables
         shell: pwsh
         run: |
