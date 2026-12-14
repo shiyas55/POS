@@ -13,7 +13,8 @@ from desktop.launcher import _find_free_port
 
 
 @pytest.mark.django_db
-def test_pos_ui_root_and_static_assets_render(isolated_data_dir):
+def test_pos_ui_root_and_static_assets_render(isolated_data_dir, settings):
+    settings.DEBUG = False
     client = Client()
     resp = client.get("/")
     assert resp.status_code == 200
@@ -21,6 +22,8 @@ def test_pos_ui_root_and_static_assets_render(isolated_data_dir):
     assert "AL POS ERP" in html
     assert "app.js" in html
     assert "app.css" in html
+    assert client.get("/static/pos_ui/app.js").status_code == 200
+    assert client.get("/static/pos_ui/app.css").status_code == 200
 
 
 @pytest.mark.django_db(transaction=True)

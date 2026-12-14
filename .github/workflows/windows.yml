@@ -28,6 +28,14 @@ jobs:
         run: |
           pyinstaller --clean --noconfirm packaging/al_pos_erp.spec
           pyinstaller --clean --noconfirm packaging/al_license_manager.spec
+      - name: Smoke test frozen Windows executables
+        shell: pwsh
+        run: |
+          $env:AL_POS_DATA_DIR = "$env:RUNNER_TEMP\al_pos_exe_smoke"
+          $p1 = Start-Process -FilePath ".\dist\AL_POS_ERP\AL_POS_ERP.exe" -ArgumentList "--smoke-test" -Wait -PassThru -NoNewWindow
+          if ($p1.ExitCode -ne 0) { throw "AL_POS_ERP.exe smoke test failed with exit code $($p1.ExitCode)" }
+          $p2 = Start-Process -FilePath ".\dist\AL_License_Manager.exe" -ArgumentList "--smoke-test" -Wait -PassThru -NoNewWindow
+          if ($p2.ExitCode -ne 0) { throw "AL_License_Manager.exe smoke test failed with exit code $($p2.ExitCode)" }
       - name: Build single Inno Setup Windows installer
         shell: pwsh
         run: |

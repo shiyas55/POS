@@ -6,6 +6,7 @@ import os
 import socket
 import sys
 import threading
+import time
 from pathlib import Path
 
 from django.core.management import call_command
@@ -13,11 +14,20 @@ from waitress import create_server
 
 
 def _ensure_paths() -> None:
-    erp_root = Path(__file__).resolve().parent.parent
-    repo_root = erp_root.parent
-    for p in (str(erp_root), str(repo_root)):
-        if p not in sys.path:
-            sys.path.insert(0, p)
+    if sys.stdout is None:
+        sys.stdout = open(os.devnull, "w", encoding="utf-8")
+    if sys.stderr is None:
+        sys.stderr = open(os.devnull, "w", encoding="utf-8")
+    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+        meipass = str(Path(sys._MEIPASS))
+        if meipass not in sys.path:
+            sys.path.insert(0, meipass)
+    else:
+        erp_root = Path(__file__).resolve().parent.parent
+        repo_root = erp_root.parent
+        for p in (str(erp_root), str(repo_root)):
+            if p not in sys.path:
+                sys.path.insert(0, p)
     os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
 
 
@@ -27,7 +37,49 @@ def _find_free_port(host: str = "127.0.0.1") -> int:
         return int(s.getsockname()[1])
 
 
+def _wait_for_port(port: int, timeout: float = 6.0) -> bool:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=0.25):
+                return True
+        except OSError:
+            time.sleep(0.05)
+    return False
+
+
+def _run_smoke_test() -> int:
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    _ensure_paths()
+    import django
+
+    django.setup()
+    call_command("migrate", interactive=False, verbosity=0)
+
+    from django.test import Client
+    from PySide6.QtWebEngineWidgets import QWebEngineView  # noqa: F401
+    from PySide6.QtWidgets import QApplication
+    import rest_framework  # noqa: F401
+    import config.asgi  # noqa: F401
+    import config.wsgi  # noqa: F401
+
+    client = Client()
+    r_root = client.get("/")
+    assert r_root.status_code == 200, f"GET / returned {r_root.status_code}"
+    r_js = client.get("/static/pos_ui/app.js")
+    assert r_js.status_code == 200, f"GET /static/pos_ui/app.js returned {r_js.status_code}"
+    r_boot = client.get("/api/core/bootstrap/")
+    assert r_boot.status_code == 200, f"GET /api/core/bootstrap/ returned {r_boot.status_code}"
+
+    _ = QApplication.instance() or QApplication([])
+    print("AL_POS_ERP_SMOKE_OK")
+    return 0
+
+
 def main() -> int:
+    if "--smoke-test" in sys.argv or os.environ.get("AL_POS_SMOKE_TEST") == "1":
+        return _run_smoke_test()
+
     from PySide6.QtCore import QUrl
     from PySide6.QtGui import QKeySequence, QShortcut
     from PySide6.QtWebEngineWidgets import QWebEngineView
@@ -75,7 +127,14 @@ def main() -> int:
             )
             thread = threading.Thread(target=asgi_srv.run, daemon=True)
             thread.start()
-            server = asgi_srv
+            if _wait_for_port(port, timeout=6.0):
+                server = asgi_srv
+            else:
+                try:
+                    asgi_srv.stop()
+                except Exception:
+                    pass
+                server = None
         except Exception:
             server = None
 
@@ -92,6 +151,7 @@ def main() -> int:
 
         thread = threading.Thread(target=_serve, daemon=True)
         thread.start()
+        _wait_for_port(port, timeout=6.0)
 
     qt_app = QApplication(sys.argv)
     qt_app.setApplicationName("AL POS ERP")

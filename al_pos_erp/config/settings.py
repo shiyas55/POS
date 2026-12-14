@@ -8,8 +8,12 @@ import secrets
 import sys
 from pathlib import Path
 
-BASE_DIR = Path(__file__).resolve().parent.parent
-REPO_ROOT = BASE_DIR.parent
+if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+    BASE_DIR = Path(sys._MEIPASS).resolve()
+    REPO_ROOT = BASE_DIR
+else:
+    BASE_DIR = Path(__file__).resolve().parent.parent
+    REPO_ROOT = BASE_DIR.parent
 for _p in (str(BASE_DIR), str(REPO_ROOT)):
     if _p not in sys.path:
         sys.path.insert(0, _p)

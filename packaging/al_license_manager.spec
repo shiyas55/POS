@@ -1,14 +1,20 @@
 # -*- mode: python ; coding: utf-8 -*-
 from pathlib import Path
+from PyInstaller.utils.hooks import collect_submodules
 
 ROOT = Path(SPECPATH).parent
 
+hiddenimports = (
+    ["cryptography", "PySide6.QtWidgets", "PySide6.QtCore", "PySide6.QtGui"]
+    + collect_submodules("al_license_manager")
+)
+
 a = Analysis(
-    [str(ROOT / "al_license_manager" / "gui.py")],
+    [str(ROOT / "al_license_manager" / "launcher.py")],
     pathex=[str(ROOT)],
     binaries=[],
     datas=[],
-    hiddenimports=["cryptography", "PySide6.QtWidgets"],
+    hiddenimports=hiddenimports,
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],

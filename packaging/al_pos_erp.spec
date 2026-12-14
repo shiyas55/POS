@@ -1,5 +1,6 @@
 # -*- mode: python ; coding: utf-8 -*-
 from pathlib import Path
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
 ROOT = Path(SPECPATH).parent
 ERP_DIR = ROOT / "al_pos_erp"
@@ -16,28 +17,44 @@ datas = [
     (str(ERP_DIR / "apps" / "restaurant" / "migrations"), "apps/restaurant/migrations"),
     (str(ERP_DIR / "apps" / "inventory_intel" / "migrations"), "apps/inventory_intel/migrations"),
 ]
+for pkg in ("rest_framework", "barcode", "reportlab", "qrcode", "psycopg_binary"):
+    try:
+        datas += collect_data_files(pkg)
+    except Exception:
+        pass
 
-hiddenimports = [
-    "config.settings",
-    "config.urls",
-    "config.asgi",
-    "config.wsgi",
-    "channels",
-    "daphne",
-    "waitress",
-    "serial.tools.list_ports",
-    "barcode.ean",
-    "barcode.codex",
-    "al_license_manager.signer",
-    "al_license_manager.keystore",
-    "psycopg",
-    "psycopg_binary",
-    "pymysql",
-    "MySQLdb",
-    "mssql",
-    "mssql.base",
-    "pyodbc",
-]
+hiddenimports = (
+    [
+        "config.settings",
+        "config.urls",
+        "config.asgi",
+        "config.wsgi",
+        "al_license_manager.signer",
+        "al_license_manager.keystore",
+        "serial.tools.list_ports",
+        "MySQLdb",
+        "pyodbc",
+        "PIL.Image",
+    ]
+    + collect_submodules("apps")
+    + collect_submodules("rest_framework")
+    + collect_submodules("channels")
+    + collect_submodules("daphne")
+    + collect_submodules("autobahn")
+    + collect_submodules("twisted")
+    + collect_submodules("waitress")
+    + collect_submodules("django.contrib.auth")
+    + collect_submodules("django.contrib.contenttypes")
+    + collect_submodules("django.contrib.sessions")
+    + collect_submodules("django.contrib.staticfiles")
+    + collect_submodules("barcode")
+    + collect_submodules("qrcode")
+    + collect_submodules("reportlab")
+    + collect_submodules("psycopg")
+    + collect_submodules("pymysql")
+    + collect_submodules("mssql")
+    + collect_submodules("cryptography")
+)
 
 a = Analysis(
     [str(ERP_DIR / "desktop" / "launcher.py")],
@@ -48,7 +65,7 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=["al_license_manager.gui", "al_license_manager.cli"],
+    excludes=["al_license_manager.gui", "al_license_manager.cli", "al_license_manager.launcher"],
     noarchive=False,
 )
 pyz = PYZ(a.pure)
