@@ -1,13 +1,43 @@
+# Legacy build outputs
 node_modules/
 dist/
 src-tauri/target/
+legacy-offline-pos-pro/node_modules/
+legacy-offline-pos-pro/dist/
+legacy-offline-pos-pro/src-tauri/target/
+legacy-offline-pos-pro/installer/vendor/
+
+# Python / Django / PySide6
+.venv/
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Local runtime databases & state
 .dev-data/
-test-results/
-playwright-report/
-.cache/
+al_pos_data/
 *.db
 *.db-wal
 *.db-shm
+*.sqlite3
+
+# Test & build outputs
+test-results/
+playwright-report/
+build/
+*.spec
+!packaging/*.spec
+Output/
+
+# Secret developer signing vaults & private keys (NEVER commit)
 *.private.pem
-installer/vendor/
+*.alpriv
+*.alvault
+al_license_manager/vault/
+
+# Misc
+.cache/
 .DS_Store

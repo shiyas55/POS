@@ -1,4 +1,4 @@
-name: Windows desktop build & release
+name: AL POS ERP Windows Build & Release
 on:
   workflow_dispatch:
   push:
@@ -7,39 +7,41 @@ on:
 permissions:
   contents: write
 jobs:
-  installer:
+  build-windows:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-python@v5
         with:
-          node-version: 24
-          cache: npm
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri
-      - name: Ensure NSIS is installed
+          python-version: '3.13'
+      - name: Install dependencies & PyInstaller
         shell: pwsh
         run: |
-          if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) {
-            if (Test-Path 'C:\Program Files (x86)\NSIS\makensis.exe') {
-              'C:\Program Files (x86)\NSIS' | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-            } else {
-              choco install nsis -y
-              'C:\Program Files (x86)\NSIS' | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-            }
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt pyinstaller
+      - name: Run automated pytest suite
+        shell: pwsh
+        run: |
+          pytest -v
+      - name: Build AL POS ERP & AL License Manager executables
+        shell: pwsh
+        run: |
+          pyinstaller --clean --noconfirm packaging/al_pos_erp.spec
+          pyinstaller --clean --noconfirm packaging/al_license_manager.spec
+      - name: Build single Inno Setup Windows installer
+        shell: pwsh
+        run: |
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) {
+            choco install innosetup -y
+            'C:\Program Files (x86)\Inno Setup 6' | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
           }
-      - name: Build and test Windows installers
-        shell: pwsh
-        run: |
-          ./scripts/build-windows.ps1 -IncludeSqlServer
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" packaging\AL_POS_ERP_Setup.iss
       - uses: actions/upload-artifact@v4
         with:
-          name: Offline-POS-Pro-Windows
+          name: AL-POS-ERP-Windows
           path: |
-            src-tauri/target/release/bundle/Offline_POS_Pro_1.0.0_x64-setup.exe
-            src-tauri/target/release/bundle/nsis/*-setup.exe
+            dist/installer/AL_POS_ERP_Setup_1.0.0.exe
+            dist/AL_License_Manager.exe
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/')
         shell: pwsh
@@ -47,15 +49,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = "${{ github.ref_name }}"
-          $fullExe = "src-tauri/target/release/bundle/Offline_POS_Pro_1.0.0_x64-setup.exe"
-          $appExe = (Get-ChildItem "src-tauri/target/release/bundle/nsis/*-setup.exe" | Select-Object -First 1).FullName
-          $exists = $false
-          try {
-            gh release view $tag *> $null
-            if ($LASTEXITCODE -eq 0) { $exists = $true }
-          } catch { $exists = $false }
-          if ($exists) {
-            gh release upload $tag $fullExe $appExe --clobber
-          } else {
-            gh release create $tag $fullExe $appExe --title "Offline POS Pro $tag" --notes "Offline POS Pro $tag Windows installer with automatic silent SQL Server Express setup and standalone embedded edition."
-          }
+          $setup = "dist/installer/AL_POS_ERP_Setup_1.0.0.exe"
+          $licMgr = "dist/AL_License_Manager.exe"
+          gh release create $tag $setup $licMgr --title "AL POS ERP $tag" --notes "AL POS ERP single offline Windows installer & separate AL License Manager authority." 2>$null; if ($LASTEXITCODE -ne 0) { gh release upload $tag $setup $licMgr --clobber }

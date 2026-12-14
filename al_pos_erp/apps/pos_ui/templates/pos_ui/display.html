@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AL POS ERP — Display ({{ screen_type|upper }})</title>
+  <style>
+    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: #0b1220; color: #f8fafc; padding: 20px; }
+    .hdr { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #1e293b; padding-bottom: 10px; margin-bottom: 16px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+    .card { background: #172033; border: 1px solid #2b3952; border-radius: 8px; padding: 16px; }
+    .big { font-size: 42px; font-weight: 800; color: #38bdf8; }
+    .btn { background: #0ea5e9; color: #fff; border: none; border-radius: 6px; padding: 8px 12px; cursor: pointer; font-weight: 700; }
+  </style>
+</head>
+<body>
+  <div class="hdr">
+    <h1 style="margin:0;font-size:20px;">AL POS ERP · {{ screen_type|upper }} DISPLAY</h1>
+    <span id="conn-badge" style="font-size:13px;color:#38bdf8;">Connecting...</span>
+  </div>
+  <div id="stage"></div>
+  <script>
+  (() => {
+    const mode = "{{ screen_type }}";
+    const groupMap = { customer: "customer_display", tv: "tv_display", kds: "kds", tokens: "token_display" };
+    const group = groupMap[mode] || "customer_display";
+    const stage = document.getElementById("stage");
+    let latestState = { cart: [], total: "0.00", qr: null, slides: [], orders: [] };
+
+    function esc(s) { return String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;" }[c])); }
+
+    async function refreshSnapshot() {
+      if (mode === "tv") {
+        latestState.slides = await fetch("/api/hardware/promo-tv/").then((r) => r.json()).catch(() => []);
+      } else if (mode === "kds" || mode === "tokens") {
+        latestState.orders = await fetch("/api/restaurant/orders/").then((r) => r.json()).catch(() => []);
+      }
+      render();
+    }
+
+    function applyEvent(ev) {
+      if (!ev) return;
+      if (ev.type === "cart_snapshot") {
+        latestState.cart = ev.payload.items || [];
+        latestState.total = ev.payload.total || "0.00";
+        latestState.qr = null;
+      } else if (ev.type === "upi_qr_show") {
+        latestState.qr = ev.payload;
+      } else if (ev.type === "upi_qr_verified" || ev.type === "sale_completed") {
+        latestState.qr = null;
+        latestState.cart = [];
+        latestState.total = ev.payload.total || "0.00";
+      } else if (ev.type === "promo_updated" || ev.type === "kot_created" || ev.type === "kot_updated" || ev.type === "token_updated") {
+        refreshSnapshot();
+      }
+      render();
+    }
+
+    function render() {
+      if (mode === "customer") {
+        stage.innerHTML = `
+          <div class="grid">
+            <div class="card">
+              <h3>Current Basket</h3>
+              ${(latestState.cart || []).map((i) => `<div style="display:flex;justify-content:space-between;padding:4px 0;"><span>${esc(i.name)} × ${esc(i.net_qty)} ${esc(i.unit_code)}</span><strong>${esc(i.unit_price)}</strong></div>`).join("") || "<p>Welcome! Ready for next customer.</p>"}
+              <div class="big" style="margin-top:14px;">Total: ${esc(latestState.total)}</div>
+            </div>
+            ${latestState.qr ? `
+              <div class="card" style="text-align:center;background:#fff;color:#0f172a;">
+                <h3>Scan to Pay via UPI</h3>
+                <img src="${latestState.qr.qr_data_uri}" style="width:220px;height:220px;" />
+                <div style="font-size:24px;font-weight:800;">₹${esc(latestState.qr.amount)}</div>
+                <div>${esc(latestState.qr.vpa)}</div>
+              </div>
+            ` : ""}
+          </div>`;
+      } else if (mode === "tv") {
+        stage.innerHTML = `<div class="grid">${latestState.slides.map((s) => `<div class="card"><div style="font-size:22px;font-weight:800;">${esc(s.title)}</div><p>${esc(s.subtitle)}</p>${s.promo_price ? `<div class="big">₹${esc(s.promo_price)}</div>` : ""}</div>`).join("") || "<div class='card'>No promotional slides published yet.</div>"}</div>`;
+      } else if (mode === "kds") {
+        stage.innerHTML = `<div class="grid">${latestState.orders.filter((o) => o.status !== "served" && o.status !== "cancelled").map((o) => `
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;"><strong>${esc(o.kot_number)}</strong><span class="big" style="font-size:24px;">#${o.token_number}</span></div>
+            <div style="color:#94a3b8;">${esc(o.order_type)} ${o.table_code ? "· Table " + esc(o.table_code) : ""} · <strong>${esc(o.status)}</strong></div>
+            <ul>${(o.items || []).map((it) => `<li>${esc(it.item_name)} (${esc(it.portion)}) × ${esc(it.quantity)}</li>`).join("")}</ul>
+            <div style="display:flex;gap:8px;">
+              <button class="btn" onclick="window.__kdsSet('${o.id}','preparing')">Preparing</button>
+              <button class="btn" onclick="window.__kdsSet('${o.id}','ready')">Ready</button>
+              <button class="btn" onclick="window.__kdsSet('${o.id}','served')">Served</button>
+            </div>
+          </div>`).join("") || "<div class='card'>Kitchen queue is clear.</div>"}</div>`;
+      } else if (mode === "tokens") {
+        const ready = latestState.orders.filter((o) => o.status === "ready");
+        const prep = latestState.orders.filter((o) => o.status === "pending" || o.status === "preparing");
+        stage.innerHTML = `
+          <div class="grid">
+            <div class="card"><h2>NOW SERVING / READY</h2><div class="big">${ready.map((o) => "#" + o.token_number).join("  ") || "-"}</div></div>
+            <div class="card"><h2>PREPARING</h2><div class="big" style="color:#f59e0b;">${prep.map((o) => "#" + o.token_number).join("  ") || "-"}</div></div>
+          </div>`;
+      }
+    }
+
+    window.__kdsSet = async (id, st) => {
+      await fetch(`/api/restaurant/orders/${id}/status/`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: st }) });
+      refreshSnapshot();
+    };
+
+    const wsProto = location.protocol === "https:" ? "wss:" : "ws:";
+    try {
+      const ws = new WebSocket(`${wsProto}//${location.host}/ws/sync/${group}/`);
+      ws.onopen = () => { document.getElementById("conn-badge").textContent = "LIVE WebSocket Connected"; };
+      ws.onmessage = (e) => applyEvent(JSON.parse(e.data));
+      ws.onclose = () => { document.getElementById("conn-badge").textContent = "Offline Polling Mode"; };
+    } catch (_e) {
+      document.getElementById("conn-badge").textContent = "Polling Fallback";
+    }
+    setInterval(refreshSnapshot, 4000);
+    refreshSnapshot();
+  })();
+  </script>
+</body>
+</html>

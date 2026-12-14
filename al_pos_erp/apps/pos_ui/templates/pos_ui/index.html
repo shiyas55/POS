@@ -1,0 +1,18 @@
+{% load static %}
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AL POS ERP — Universal Offline Business Management</title>
+  <link rel="stylesheet" href="{% static 'pos_ui/app.css' %}" />
+</head>
+<body>
+  <div id="app" class="app-root">
+    <div class="boot-state">Loading AL POS ERP...</div>
+  </div>
+  <div id="toast-root" class="toast-root"></div>
+  <div id="context-menu" class="context-menu hidden"></div>
+  <script src="{% static 'pos_ui/app.js' %}"></script>
+</body>
+</html>

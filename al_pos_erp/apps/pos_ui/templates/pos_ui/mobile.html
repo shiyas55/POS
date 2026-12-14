@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
+  <title>AL POS Mobile Companion (Offline LAN)</title>
+  <style>
+    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: #0f172a; color: #f8fafc; padding: 14px; }
+    .card { background: #1e293b; border: 1px solid #334155; border-radius: 8px; padding: 14px; margin-bottom: 12px; }
+    input, select, button { width: 100%; box-sizing: border-box; padding: 10px; border-radius: 6px; border: 1px solid #475569; margin-top: 6px; font-size: 15px; }
+    input, select { background: #0f172a; color: #f8fafc; }
+    button { background: #0ea5e9; color: #fff; font-weight: 700; border: none; cursor: pointer; }
+    button.sec { background: #334155; }
+    .tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 12px; }
+    .tabs button { margin-top: 0; font-size: 13px; padding: 9px 4px; }
+    .tabs button.active { background: #22c55e; }
+    .hidden { display: none; }
+    .status { font-size: 12px; color: #94a3b8; margin-top: 6px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <strong>AL POS Mobile LAN</strong>
+      <span id="pair-badge" style="font-size:12px;color:#38bdf8;">Checking pairing...</span>
+    </div>
+    <div id="pin-box" class="hidden" style="margin-top:8px;">
+      <input id="pin-in" placeholder="Enter 6-digit Pairing PIN" />
+      <button id="pin-btn">Pair Device</button>
+    </div>
+  </div>
+
+  <div id="main-tabs" class="hidden">
+    <div class="tabs">
+      <button class="active" data-tab="scan">Wi-Fi Scan</button>
+      <button data-tab="inv">Count Stock</button>
+      <button data-tab="waiter">Waiter KOT</button>
+    </div>
+
+    <div id="tab-scan" class="card">
+      <strong>Send Barcode to POS Billing</strong>
+      <input id="scan-code" placeholder="Scan or type barcode..." autofocus />
+      <button id="scan-send">Send Scan Over Wi-Fi</button>
+      <button id="cam-btn" class="sec">Start Camera Barcode Scan</button>
+      <video id="cam-video" class="hidden" playsinline style="width:100%;margin-top:8px;border-radius:6px;"></video>
+      <div id="scan-msg" class="status"></div>
+    </div>
+
+    <div id="tab-inv" class="card hidden">
+      <strong>Mobile Inventory Count</strong>
+      <input id="inv-code" placeholder="Scan product barcode or SKU" />
+      <button id="inv-lookup" class="sec">Lookup Product</button>
+      <div id="inv-detail" class="status"></div>
+      <input id="inv-qty" type="number" step="0.0001" placeholder="Counted quantity" />
+      <button id="inv-submit">Submit Stock Count</button>
+    </div>
+
+    <div id="tab-waiter" class="card hidden">
+      <strong>Waiter Table Order (KOT)</strong>
+      <select id="w-table"></select>
+      <select id="w-prod"></select>
+      <select id="w-portion"><option value="full">Full Portion</option><option value="half">Half Portion</option></select>
+      <input id="w-qty" type="number" value="1" min="1" />
+      <button id="w-send">Send KOT to Kitchen & Token Board</button>
+      <div id="w-msg" class="status"></div>
+    </div>
+  </div>
+
+  <script>
+  (() => {
+    const params = new URLSearchParams(location.search);
+    let token = params.get("pair") || localStorage.getItem("al_mobile_pair") || "";
+    let invProductId = null;
+
+    async function jfetch(url, opts = {}) {
+      const res = await fetch(url, { headers: { "Content-Type": "application/json" }, ...opts });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || "Request failed");
+      return data;
+    }
+
+    async function verifyPairing(pin = "") {
+      try {
+        const q = pin ? `pin=${encodeURIComponent(pin)}` : `token=${encodeURIComponent(token)}`;
+        const res = await jfetch(`/api/hardware/pair/mobile/?${q}`);
+        token = res.device.pair_token;
+        localStorage.setItem("al_mobile_pair", token);
+        document.getElementById("pair-badge").textContent = `${res.device.name} · Paired`;
+        document.getElementById("pin-box").classList.add("hidden");
+        document.getElementById("main-tabs").classList.remove("hidden");
+        loadWaiterMeta();
+      } catch (_e) {
+        document.getElementById("pair-badge").textContent = "Not Paired";
+        document.getElementById("pin-box").classList.remove("hidden");
+      }
+    }
+
+    async function loadWaiterMeta() {
+      try {
+        const tables = await jfetch("/api/restaurant/tables/");
+        document.getElementById("w-table").innerHTML = `<option value="">Takeaway / No Table</option>` +
+          tables.map((t) => `<option value="${t.id}">${t.floor} · ${t.table_code}</option>`).join("");
+      } catch (_e) {}
+    }
+
+    document.getElementById("pin-btn").onclick = () => verifyPairing(document.getElementById("pin-in").value.trim());
+
+    document.querySelectorAll("[data-tab]").forEach((b) =>
+      b.onclick = () => {
+        document.querySelectorAll("[data-tab]").forEach((x) => x.classList.remove("active"));
+        b.classList.add("active");
+        const target = b.getAttribute("data-tab");
+        ["scan", "inv", "waiter"].forEach((t) => document.getElementById(`tab-${t}`).classList.toggle("hidden", t !== target));
+      }
+    );
+
+    document.getElementById("scan-send").onclick = async () => {
+      const code = document.getElementById("scan-code").value.trim();
+      if (!code) return;
+      try {
+        const res = await jfetch("/api/hardware/pair/mobile/", { method: "POST", body: JSON.stringify({ token, barcode: code }) });
+        document.getElementById("scan-msg").textContent = res.found ? `Sent: ${res.product_name} (${res.barcode})` : `Sent barcode ${res.barcode}`;
+        document.getElementById("scan-code").value = "";
+      } catch (err) { document.getElementById("scan-msg").textContent = err.message; }
+    };
+
+    document.getElementById("cam-btn").onclick = async () => {
+      if (!("BarcodeDetector" in window)) {
+        document.getElementById("scan-msg").textContent = "Browser BarcodeDetector unavailable over HTTP; use hardware scanner or manual input.";
+        return;
+      }
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+        const video = document.getElementById("cam-video");
+        video.srcObject = stream;
+        video.classList.remove("hidden");
+        await video.play();
+        const detector = new BarcodeDetector();
+        const tick = async () => {
+          if (video.paused || video.ended) return;
+          const hits = await detector.detect(video).catch(() => []);
+          if (hits.length) {
+            document.getElementById("scan-code").value = hits[0].rawValue;
+            document.getElementById("scan-send").click();
+          }
+          requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      } catch (err) { document.getElementById("scan-msg").textContent = err.message; }
+    };
+
+    document.getElementById("inv-lookup").onclick = async () => {
+      const code = document.getElementById("inv-code").value.trim();
+      try {
+        const res = await jfetch(`/api/grocery/scan/?code=${encodeURIComponent(code)}`);
+        invProductId = res.product.id;
+        document.getElementById("inv-detail").textContent = `${res.product.name} · Current Stock: ${res.product.stock_qty} ${res.product.base_unit_code}`;
+      } catch (err) { document.getElementById("inv-detail").textContent = err.message; }
+    };
+
+    document.getElementById("inv-submit").onclick = async () => {
+      if (!invProductId) return;
+      try {
+        const res = await jfetch("/api/inventory-intel/mobile-count/", {
+          method: "POST",
+          body: JSON.stringify({ pair_token: token, product_id: invProductId, counted_qty: document.getElementById("inv-qty").value }),
+        });
+        document.getElementById("inv-detail").textContent = `Updated stock: ${res.new_stock} (Delta: ${res.delta})`;
+      } catch (err) { document.getElementById("inv-detail").textContent = err.message; }
+    };
+
+    document.getElementById("w-send").onclick = async () => {
+      try {
+        const code = document.getElementById("scan-code").value.trim();
+        const kot = await jfetch("/api/restaurant/orders/", {
+          method: "POST",
+          body: JSON.stringify({
+            pair_token: token,
+            table_id: document.getElementById("w-table").value || null,
+            items: [{ product_id: document.getElementById("w-prod").value, portion: document.getElementById("w-portion").value, quantity: document.getElementById("w-qty").value }],
+          }),
+        });
+        document.getElementById("w-msg").textContent = `Sent ${kot.kot_number} · Token #${kot.token_number}`;
+      } catch (err) { document.getElementById("w-msg").textContent = err.message; }
+    };
+
+    verifyPairing();
+  })();
+  </script>
+</body>
+</html>
