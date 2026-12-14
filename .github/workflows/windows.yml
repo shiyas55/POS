@@ -32,10 +32,25 @@ jobs:
         shell: pwsh
         run: |
           $env:AL_POS_DATA_DIR = "$env:RUNNER_TEMP\al_pos_exe_smoke"
-          $p1 = Start-Process -FilePath ".\dist\AL_POS_ERP\AL_POS_ERP.exe" -ArgumentList "--smoke-test" -Wait -PassThru -NoNewWindow
+          New-Item -ItemType Directory -Force -Path $env:AL_POS_DATA_DIR | Out-Null
+
+          $p1 = Start-Process -FilePath ".\dist\AL_POS_ERP\AL_POS_ERP.exe" -ArgumentList "--smoke-test" -PassThru
+          if (-not $p1.WaitForExit(60000)) {
+            $p1.Kill()
+            throw "AL_POS_ERP.exe smoke test timed out (possible GUI error popup)."
+          }
+          if (Test-Path "$env:AL_POS_DATA_DIR\smoke_traceback.txt") { Get-Content "$env:AL_POS_DATA_DIR\smoke_traceback.txt" }
           if ($p1.ExitCode -ne 0) { throw "AL_POS_ERP.exe smoke test failed with exit code $($p1.ExitCode)" }
-          $p2 = Start-Process -FilePath ".\dist\AL_License_Manager.exe" -ArgumentList "--smoke-test" -Wait -PassThru -NoNewWindow
+          Get-Content "$env:AL_POS_DATA_DIR\smoke_status.txt"
+
+          $p2 = Start-Process -FilePath ".\dist\AL_License_Manager.exe" -ArgumentList "--smoke-test" -PassThru
+          if (-not $p2.WaitForExit(60000)) {
+            $p2.Kill()
+            throw "AL_License_Manager.exe smoke test timed out (possible GUI error popup)."
+          }
+          if (Test-Path "$env:AL_POS_DATA_DIR\lm_smoke_traceback.txt") { Get-Content "$env:AL_POS_DATA_DIR\lm_smoke_traceback.txt" }
           if ($p2.ExitCode -ne 0) { throw "AL_License_Manager.exe smoke test failed with exit code $($p2.ExitCode)" }
+          Get-Content "$env:AL_POS_DATA_DIR\lm_smoke_status.txt"
       - name: Build single Inno Setup Windows installer
         shell: pwsh
         run: |

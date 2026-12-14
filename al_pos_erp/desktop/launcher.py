@@ -7,10 +7,8 @@ import socket
 import sys
 import threading
 import time
+import traceback
 from pathlib import Path
-
-from django.core.management import call_command
-from waitress import create_server
 
 
 def _ensure_paths() -> None:
@@ -49,37 +47,51 @@ def _wait_for_port(port: int, timeout: float = 6.0) -> bool:
 
 
 def _run_smoke_test() -> int:
-    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    _ensure_paths()
-    import django
+    trace_dir = Path(os.environ.get("AL_POS_DATA_DIR") or ".")
+    try:
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        _ensure_paths()
+        import django
+        from django.core.management import call_command
 
-    django.setup()
-    call_command("migrate", interactive=False, verbosity=0)
+        django.setup()
+        call_command("migrate", interactive=False, verbosity=0)
 
-    from django.test import Client
-    from PySide6.QtWebEngineWidgets import QWebEngineView  # noqa: F401
-    from PySide6.QtWidgets import QApplication
-    import rest_framework  # noqa: F401
-    import config.asgi  # noqa: F401
-    import config.wsgi  # noqa: F401
+        from django.test import Client
+        from PySide6.QtWebEngineWidgets import QWebEngineView  # noqa: F401
+        from PySide6.QtWidgets import QApplication
+        import rest_framework  # noqa: F401
+        import config.asgi  # noqa: F401
+        import config.wsgi  # noqa: F401
 
-    client = Client()
-    r_root = client.get("/")
-    assert r_root.status_code == 200, f"GET / returned {r_root.status_code}"
-    r_js = client.get("/static/pos_ui/app.js")
-    assert r_js.status_code == 200, f"GET /static/pos_ui/app.js returned {r_js.status_code}"
-    r_boot = client.get("/api/core/bootstrap/")
-    assert r_boot.status_code == 200, f"GET /api/core/bootstrap/ returned {r_boot.status_code}"
+        client = Client()
+        r_root = client.get("/")
+        assert r_root.status_code == 200, f"GET / returned {r_root.status_code}"
+        r_js = client.get("/static/pos_ui/app.js")
+        assert r_js.status_code == 200, f"GET /static/pos_ui/app.js returned {r_js.status_code}"
+        r_boot = client.get("/api/core/bootstrap/")
+        assert r_boot.status_code == 200, f"GET /api/core/bootstrap/ returned {r_boot.status_code}"
 
-    _ = QApplication.instance() or QApplication([])
-    print("AL_POS_ERP_SMOKE_OK")
-    return 0
+        app = QApplication.instance() or QApplication([])
+        app.quit()
+        trace_dir.mkdir(parents=True, exist_ok=True)
+        (trace_dir / "smoke_status.txt").write_text("AL_POS_ERP_SMOKE_OK\n", encoding="utf-8")
+        return 0
+    except BaseException:
+        trace_dir.mkdir(parents=True, exist_ok=True)
+        err = traceback.format_exc()
+        (trace_dir / "smoke_traceback.txt").write_text(err, encoding="utf-8")
+        return 1
 
 
 def main() -> int:
     if "--smoke-test" in sys.argv or os.environ.get("AL_POS_SMOKE_TEST") == "1":
         return _run_smoke_test()
 
+    _ensure_paths()
+    import django
+    from django.core.management import call_command
+    from waitress import create_server
     from PySide6.QtCore import QUrl
     from PySide6.QtGui import QKeySequence, QShortcut
     from PySide6.QtWebEngineWidgets import QWebEngineView
@@ -101,9 +113,6 @@ def main() -> int:
                 self.showMaximized()
             else:
                 self.showFullScreen()
-
-    _ensure_paths()
-    import django
 
     django.setup()
     call_command("migrate", interactive=False, verbosity=0)

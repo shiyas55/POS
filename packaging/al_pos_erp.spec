@@ -17,7 +17,7 @@ datas = [
     (str(ERP_DIR / "apps" / "restaurant" / "migrations"), "apps/restaurant/migrations"),
     (str(ERP_DIR / "apps" / "inventory_intel" / "migrations"), "apps/inventory_intel/migrations"),
 ]
-for pkg in ("rest_framework", "barcode", "reportlab", "qrcode", "psycopg_binary"):
+for pkg in ("django", "rest_framework", "barcode", "reportlab", "qrcode", "psycopg_binary"):
     try:
         datas += collect_data_files(pkg)
     except Exception:
@@ -37,6 +37,9 @@ hiddenimports = (
         "PIL.Image",
     ]
     + collect_submodules("apps")
+    + collect_submodules("django")
+    + collect_submodules("asgiref")
+    + collect_submodules("sqlparse")
     + collect_submodules("rest_framework")
     + collect_submodules("channels")
     + collect_submodules("daphne")
