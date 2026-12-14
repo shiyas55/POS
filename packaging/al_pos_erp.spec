@@ -17,7 +17,19 @@ datas = [
     (str(ERP_DIR / "apps" / "restaurant" / "migrations"), "apps/restaurant/migrations"),
     (str(ERP_DIR / "apps" / "inventory_intel" / "migrations"), "apps/inventory_intel/migrations"),
 ]
-for pkg in ("django", "rest_framework", "barcode", "reportlab", "qrcode", "psycopg_binary"):
+for pkg in (
+    "django",
+    "rest_framework",
+    "autobahn",
+    "daphne",
+    "channels",
+    "twisted",
+    "barcode",
+    "reportlab",
+    "qrcode",
+    "psycopg_binary",
+    "tzdata",
+):
     try:
         datas += collect_data_files(pkg)
     except Exception:
@@ -67,6 +79,10 @@ hiddenimports = (
     + collect_submodules("pymysql")
     + collect_submodules("mssql")
     + collect_submodules("cryptography")
+    + collect_submodules("cffi")
+    + collect_submodules("pycparser")
+    + collect_submodules("ujson")
+    + collect_submodules("zope")
 )
 
 a = Analysis(
