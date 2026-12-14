@@ -1,9 +1,13 @@
 # -*- mode: python ; coding: utf-8 -*-
+import sys
 from pathlib import Path
 from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
 ROOT = Path(SPECPATH).parent
 ERP_DIR = ROOT / "al_pos_erp"
+for _p in (str(ERP_DIR), str(ROOT)):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
 datas = [
     (str(ERP_DIR / "apps" / "pos_ui" / "templates"), "apps/pos_ui/templates"),
@@ -49,6 +53,8 @@ hiddenimports = (
         "PIL.Image",
     ]
     + collect_submodules("apps")
+    + collect_submodules("config")
+    + collect_submodules("desktop")
     + collect_submodules("apps.core")
     + collect_submodules("apps.licensing")
     + collect_submodules("apps.catalog")

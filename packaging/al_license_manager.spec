@@ -1,8 +1,11 @@
 # -*- mode: python ; coding: utf-8 -*-
+import sys
 from pathlib import Path
 from PyInstaller.utils.hooks import collect_submodules
 
 ROOT = Path(SPECPATH).parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 hiddenimports = (
     ["cryptography", "PySide6.QtWidgets", "PySide6.QtCore", "PySide6.QtGui"]
