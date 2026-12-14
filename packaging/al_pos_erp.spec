@@ -37,6 +37,16 @@ hiddenimports = (
         "PIL.Image",
     ]
     + collect_submodules("apps")
+    + collect_submodules("apps.core")
+    + collect_submodules("apps.licensing")
+    + collect_submodules("apps.catalog")
+    + collect_submodules("apps.grocery")
+    + collect_submodules("apps.sales")
+    + collect_submodules("apps.hardware")
+    + collect_submodules("apps.realtime")
+    + collect_submodules("apps.restaurant")
+    + collect_submodules("apps.inventory_intel")
+    + collect_submodules("apps.pos_ui")
     + collect_submodules("django")
     + collect_submodules("asgiref")
     + collect_submodules("sqlparse")
